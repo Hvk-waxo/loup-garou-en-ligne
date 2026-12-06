@@ -3,64 +3,61 @@
 <html lang="fr">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Loup-Garou en ligne</title>
 <style>
-* {
-  box-sizing: border-box;
-}
+* { box-sizing: border-box; }
 body {
   margin: 0;
-  font-family: Arial, sans-serif;
   background: #10131d;
   color: white;
+  font-family: Arial, sans-serif;
   text-align: center;
 }
 header {
-  padding: 35px 15px;
   background: #191f30;
+  padding: 25px 10px;
 }
-h1 {
-  font-size: 34px;
-  color: #d84b4b;
-}
+h1 { color: #e34b55; }
 main {
-  max-width: 420px;
-  margin: 35px auto;
-  padding: 20px;
+  max-width: 430px;
+  margin: 25px auto;
+  padding: 15px;
 }
 .card {
   background: #20283a;
-  padding: 25px;
-  margin: 20px 0;
-  border-radius: 15px;
-}
-button {
-  background: #c83d48;
-  color: white;
-  border: none;
-  padding: 14px;
-  width: 100%;
-  border-radius: 9px;
-  font-size: 17px;
-  margin-top: 12px;
-  cursor: pointer;
-}
-button:hover {
-  background: #ed505b;
+  padding: 22px;
+  margin-bottom: 20px;
+  border-radius: 14px;
 }
 input {
   width: 100%;
   padding: 14px;
+  margin: 8px 0;
+  border: 0;
   border-radius: 8px;
-  border: none;
-  margin-top: 12px;
-  font-size: 17px;
-  text-align: center;
+  font-size: 16px;
 }
-#message {
-  margin-top: 20px;
-  color: #f2c56b;
+button {
+  width: 100%;
+  padding: 14px;
+  margin-top: 10px;
+  border: 0;
+  border-radius: 8px;
+  background: #c83d48;
+  color: white;
+  font-size: 17px;
+  font-weight: bold;
+}
+button:disabled { opacity: .5; }
+#salon { display: none; }
+#message { color: #f2c56b; margin: 15px; }
+#liste { text-align: left; }
+.joueur {
+  background: #303b52;
+  padding: 12px;
+  margin: 7px 0;
+  border-radius: 7px;
 }
 </style>
 </head>
@@ -72,45 +69,130 @@ input {
 </header>
 
 <main>
-  <div class="card">
-    <h2>Créer une partie</h2>
-    <p>Crée ton salon et invite tes amis !</p>
-    <button onclick="creerPartie()">Créer une partie</button>
+  <div class="card" id="accueil">
+    <h2>Bienvenue au village</h2>
+    <input id="pseudo" maxlength="20"
+      placeholder="Ton pseudo">
+
+    <button onclick="creerPartie()">
+      Créer une partie
+    </button>
+
+    <hr style="margin:25px 0">
+
+    <h2>Rejoindre une partie</h2>
+    <input id="code" maxlength="6"
+      placeholder="Code de la partie">
+    <button onclick="rejoindrePartie()">
+      Rejoindre
+    </button>
   </div>
 
-  <div class="card">
-    <h2>Rejoindre une partie</h2>
-    <p>Entre le code de ton salon.</p>
-    <input id="code" placeholder="Code de la partie">
-    <button onclick="rejoindrePartie()">Rejoindre</button>
+  <div class="card" id="salon">
+    <h2>🐺 Salon de jeu</h2>
+    <p>Code de ta partie :</p>
+    <h1 id="monCode"></h1>
+    <button onclick="copierCode()">Copier le code</button>
+
+    <h3>Joueurs présents :</h3>
+    <div id="liste"></div>
+    <p id="nombre"></p>
+    <p>En attente des autres joueurs...</p>
   </div>
 
   <div id="message"></div>
 </main>
 
+<script src="/socket.io/socket.io.js"></script>
 <script>
-function creerPartie() {
-  const code = Math.random().toString(36)
-    .substring(2, 8).toUpperCase();
+const socket = io();
+let codeActuel = "";
 
-  document.getElementById("message").innerHTML =
-    "🐺 Ton code de partie : <strong>" + code +
-    "</strong><br>La création de vrais salons en ligne sera ajoutée avec le serveur multijoueur.";
+function pseudoValide() {
+  const nom = document.getElementById("pseudo")
+    .value.trim();
+  if (!nom) {
+    document.getElementById("message").textContent =
+      "Entre ton pseudo !";
+    return null;
+  }
+  return nom;
+}
+
+function creerPartie() {
+  const nom = pseudoValide();
+  if (!nom) return;
+  socket.emit("createRoom", nom);
 }
 
 function rejoindrePartie() {
+  const nom = pseudoValide();
+  if (!nom) return;
+
   const code = document.getElementById("code")
     .value.trim().toUpperCase();
 
-  if (code.length === 0) {
+  if (!code) {
     document.getElementById("message").textContent =
-      "Entre un code de partie !";
-  } else {
-    document.getElementById("message").textContent =
-      "Le système de connexion aux salons sera bientôt disponible.";
+      "Entre un code !";
+    return;
+  }
+
+  socket.emit("joinRoom", { code, name: nom });
+}
+
+socket.on("roomCreated", code => {
+  afficherSalon(code);
+});
+
+socket.on("roomJoined", code => {
+  afficherSalon(code);
+});
+
+socket.on("playersUpdate", joueurs => {
+  const liste = document.getElementById("liste");
+  liste.innerHTML = "";
+
+  joueurs.forEach(joueur => {
+    const element = document.createElement("div");
+    element.className = "joueur";
+    element.textContent = "👤 " + joueur.name;
+    liste.appendChild(element);
+  });
+
+  document.getElementById("nombre").textContent =
+    joueurs.length + " joueur(s) dans le salon";
+});
+
+socket.on("errorMessage", message => {
+  document.getElementById("message").textContent =
+    message;
+});
+
+socket.on("connect_error", () => {
+  document.getElementById("message").textContent =
+    "Serveur indisponible pour le moment.";
+});
+
+function afficherSalon(code) {
+  codeActuel = code;
+  document.getElementById("accueil").style.display =
+    "none";
+  document.getElementById("salon").style.display =
+    "block";
+  document.getElementById("monCode").textContent = code;
+  document.getElementById("message").textContent = "";
+}
+
+function copierCode() {
+  if (navigator.clipboard) {
+    navigator.clipboard.writeText(codeActuel)
+      .then(() => {
+        document.getElementById("message").textContent =
+          "Code copié !";
+      });
   }
 }
 </script>
-
 </body>
 </html>
